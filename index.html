@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>La corsa di Natale</title>
+<meta name="claude:search" content="Gioco natalizio in stile 8 bit per ragazzi. Si salta con la barra spaziatrice o toccando lo schermo, si raccolgono monete e ogni cinque si apre un negozio di oggetti. Include una classifica per giocare a turni.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:#14213d;color:#fff;font-family:'Pixelify Sans',monospace;text-align:center;padding:12px}
+h1{color:#ffd23f;text-shadow:3px 3px #c1121f;margin:4px 0 10px}
+#box{position:relative;max-width:900px;margin:auto}
+canvas{width:100%;display:block;image-rendering:pixelated;border:4px solid #fff;box-sizing:border-box;touch-action:none}
+.panel{position:absolute;inset:4px;background:#14213dee;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;overflow:auto;padding:8px}
+.panel[hidden]{display:none}
+.panel p,.panel h2{margin:0}
+button,input{font:inherit;font-size:clamp(13px,2.4vw,20px);padding:6px 12px;border:3px solid #fff;background:#c1121f;color:#fff}
+input{background:#fff;color:#14213d;text-align:center}
+button{cursor:pointer}
+button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible{outline:3px solid #ffd23f}
+#items{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style>
+</head>
+<body>
+<h1>La corsa di Natale</h1>
+<div id="box">
+<canvas id="c" width="320" height="180"></canvas>
+<div class="panel" id="start">
+  <p id="msg">Salta pacchi e pupazzi di neve e raccogli le monete.<br>Ogni 5 monete scegli tra libri e cibo, ogni 10 ti evolvi.</p>
+  <input id="name" maxlength="12" placeholder="Chi gioca?" aria-label="Nome">
+  <p><label><input type="checkbox" id="glasses"> Occhiali da sole</label> <label><input type="checkbox" id="hat" checked> Cappellino di Natale</label> <label><input type="checkbox" id="suit"> Tuta gialla</label></p>
+  <button id="go">Inizia la corsa</button>
+  <p id="rank"></p>
+</div>
+<div class="panel" id="shop" hidden>
+  <h2>Negozio degli elfi</h2>
+  <p id="wallet"></p>
+  <div id="items"></div>
+  <button id="skip">Continua senza comprare (Esc)</button>
+</div>
+</div>
+<p><button id="end" hidden>Vai alla classifica</button> <button id="fire" hidden>Lancia (X)</button></p>
+<p>Barra spaziatrice o tocco sullo schermo per saltare. Nel negozio usa i tasti 1 e 2.</p>
+<script>
+const $=id=>document.getElementById(id), g=$('c').getContext('2d');
+const ITEMS=[
+ {id:'book',n:'Libro',d:'+100 punti'},
+ {id:'food',n:'Cibo',d:'+1 vita'}];
+let S, state='menu', scores=[], last=0, t=0;
+const snow=Array.from({length:40},()=>[Math.random()*320,Math.random()*180]);
+function reset(){S={y:140,v:0,lives:3,coins:0,got:0,score:0,speed:90,obs:[],cs:[],nextO:1.6,nextC:.8,safe:0,evo:0,books:0,food:0,fat:false,gym:0,note:'',noteT:0,boss:0,power:0,foes:[],shots:[],bad:[],nf:1,cd:0,kills:0,hp:30};$('fire').hidden=true;$('fire').textContent='Lancia (X)';}
+function start(){reset();state='play';$('start').hidden=true;$('go').blur();}
+function jump(){if(state==='play'&&S.y>=140)S.v=S.fat?-225:S.evo?-285:-245;}
+function canBuy(){return S.coins>=5;}
+function say(m){S.note=m;S.noteT=3;}
+function openShop(){state='shop';$('shop').querySelector('h2').textContent='Negozio degli elfi';$('skip').hidden=false;$('shop').hidden=false;$('wallet').textContent='Hai '+S.coins+' monete. Ogni oggetto costa 5. Libri letti: '+S.books+'.';
+ $('items').innerHTML='';ITEMS.forEach((it,k)=>{const b=document.createElement('button');b.textContent=(k+1)+'. '+it.n+': '+it.d;b.disabled=!canBuy(it);b.onclick=()=>buy(it);$('items').append(b);});}
+function buy(it){if(state!=='shop'||!canBuy(it))return;S.coins-=5;if(it.id==='book'){S.books++;S.score+=100;}else{S.lives=Math.min(5,S.lives+1);if(++S.food>=2){S.fat=true;S.gym=0;say('Sei appesantito! Prendi 3 pesi');}}close();}
+function close(){if(state!=='shop')return;$('shop').hidden=true;document.activeElement.blur();state='play';S.obs=[];S.nextO=1.5;S.v=0;S.y=140;}
+function over(win){state='menu';$('fire').hidden=true;const n=$('name').value.trim()||'Elfo';scores.push([n,Math.floor(S.score)]);scores.sort((a,b)=>b[1]-a[1]);
+ $('msg').textContent=(win?'Hai salvato il Natale! ':'')+n+', hai fatto '+Math.floor(S.score)+' punti con '+S.got+' monete!';
+ $('rank').textContent='Classifica: '+scores.slice(0,5).map((s,i)=>(i+1)+'. '+s[0]+' '+s[1]).join('  |  ');
+ $('name').value='';$('go').textContent='Tocca al prossimo';$('start').hidden=false;}
+function update(dt){
+ S.score+=dt*10;S.noteT-=dt;S.prize-=dt;S.speed=Math.min(170,S.speed+dt*1.2);S.safe-=dt;
+ S.v+=640*dt;S.y=Math.min(140,S.y+S.v*dt);if(S.y>=140)S.v=0;
+ if(S.boss<2&&(S.nextO-=dt)<0){S.obs.push({x:330,k:Math.random()<.5?0:1});S.nextO=1.3+Math.random();}
+ if(S.boss<2&&(S.nextC-=dt)<0){S.cs.push({x:330,y:[132,105,85][Math.random()*3|0],big:Math.random()<.08});S.nextC=.7+Math.random()*.6;}
+ S.obs.forEach(o=>o.x-=S.speed*dt);
+ S.cs.forEach(c=>{c.x-=S.speed*dt;});
+ for(const o of S.obs){const h=o.k?20:14;if(S.safe<0&&o.x<50&&o.x+12>40&&S.y>140-h+3){S.safe=1.5;if(--S.lives<=0)return over();}}
+ let shop=false;
+ S.cs=S.cs.filter(c=>{if(Math.abs(c.x-46)<11&&Math.abs(c.y-(S.y-10))<15){S.score+=10;if(S.fat){if(++S.gym>=3){S.fat=false;S.food=0;say('Di nuovo in forma!');}}else{const a=S.got,v=c.big?15:1;S.coins+=v;S.got+=v;S.score+=(v-1)*10;if((S.got/5|0)>(a/5|0))shop=true;if((S.got/10|0)>(a/10|0)){S.evo++;say(S.evo===1?'Evoluzione: scarpe razzo e mantello!':S.evo===2?'Evoluzione: corona!':'Evoluzione: mantello dorato!');}}return false;}return c.x>-10;});
+ S.obs=S.obs.filter(o=>o.x>-20);
+ if(!S.boss&&S.got>=50){S.boss=1;S.start=S.got;S.lives=5;say('LIVELLO BOSS! Raccogli 10 monete');}
+ else if(S.boss===1&&S.got>=S.start+10)openPower();
+ else if(shop&&!S.boss)openShop();
+ if(S.boss>1)fight(dt);
+}
+const POW=['Babbo Natale: palle di neve esplosive','Elfo: bastoncini di zucchero','Albero: piccoli alberelli','Renna: raggio laser dal naso'];
+function openPower(){state='power';$('shop').hidden=false;$('skip').hidden=true;$('shop').querySelector('h2').textContent='Scegli il superpotere';$('wallet').textContent='Hai raccolto 10 monete. Scegline uno.';$('items').innerHTML='';
+ POW.forEach((n,k)=>{const b=document.createElement('button');b.textContent=(k+1)+'. '+n;b.onclick=()=>pick(k+1);$('items').append(b);});}
+function pick(p){S.power=p;S.boss=2;S.obs=[];S.cs=[];S.coins=Math.max(0,S.coins-10);S.y=140;S.v=0;$('shop').hidden=true;$('fire').hidden=false;document.activeElement.blur();state='play';say('Lancia con X: ferma 8 Musoni!');}
+function shoot(){if(state!=='play'||!S.power||S.cd>0)return;const p=S.boss>=4&&S.power!==4?5:S.power;S.cd=[.7,.3,.55,.35,.4][p-1];
+ const add=y=>S.shots.push({x:p===4?68:54,y,p,s:p===4?340:p===2?260:180,d:p===1?2:1});add(S.y-10);if(p===3)add(S.y-28);}
+function hurt(){if(S.safe>0)return false;S.safe=1.5;if(--S.lives>0)return false;over();return true;}
+function fight(dt){S.cd-=dt;S.nf-=dt;
+ if(S.nf<0){if(S.boss===2||S.boss===4){S.foes.push({x:330});S.nf=1.2;}else{S.bad.push({x:262,k:S.boss===5?2:Math.random()<.5?0:1});S.nf=1.2+Math.random()*.8;}}
+ S.foes.forEach(f=>f.x-=65*dt);S.bad.forEach(b=>b.x-=130*dt);S.shots.forEach(s=>s.x+=s.s*dt);
+ for(const e of S.foes.concat(S.bad))if(e.x<50&&e.x+10>40&&S.y>127&&hurt())return;
+ S.shots=S.shots.filter(s=>{const f=S.foes.find(f=>Math.abs(f.x-s.x)<9&&s.y>115);
+  if(f){const n=S.foes.length;S.foes=S.foes.filter(o=>s.p===1?Math.abs(o.x-f.x)>40:o!==f);const k=n-S.foes.length;S.kills+=k;S.score+=k*20;return false;}
+  if((S.boss===3||S.boss===5)&&s.x>262&&s.y>70){S.hp-=s.d;S.score+=10;return false;}return s.x<320;});
+ S.foes=S.foes.filter(f=>f.x>-20);S.bad=S.bad.filter(b=>b.x>-20);
+ if(S.boss===2&&S.kills>=8){S.boss=3;S.foes=[];S.nf=2;say('Arriva il Gran Musone!');}
+ if(S.boss===3&&S.hp<=0)cave();
+ if(S.boss===4&&S.kills>=10){S.boss=5;S.foes=[];S.hp=25;S.lives=5;S.nf=2;say('Il Vulcano! Salta il fuoco e colpiscilo');}
+ if(S.boss===5&&S.hp<=0){state='win';$('fire').hidden=true;$('end').hidden=false;}}
+function reindeer(y,l){R('#8b5e34',34,y-11,24,8);R('#8b5e34',53,y-18,9,9);R('#5c3d1e',60,y-14,5,4);R('#000',58,y-16,2,2);R('#c1121f',53,y-21,8,3);R('#c1121f',51,y-23,5,2);R('#fff',49,y-24,3,3);R('#e6ccb2',61,y-23,2,6);R('#e6ccb2',63,y-23,3,2);for(const x of [36,42,49,55])R('#5c3d1e',x+(x%2?l*2:-l*2),y-3,3,5);}
+function santa(){R('#14213d',0,0,320,180);g.fillStyle='#ffd23f';g.font='bold 18px "Pixelify Sans",monospace';g.fillText('Bravo, hai salvato il Natale!',34,24);
+ R('#c1121f',92,42,76,28);R('#c1121f',164,52,18,12);R('#fff',176,62,14,14);R('#ffcb9a',100,70,60,40);R('#fff',88,66,84,10);R('#000',112,86,7,7);R('#000',142,86,7,7);R('#e5989b',124,94,14,11);
+ R('#fff',92,104,76,36);R('#fff',104,140,52,14);R('#fff',116,154,28,10);R('#c1121f',118,114,26,7);
+ R('#c1121f',200,142,34,30);R('#ffcb9a',196,114,40,30);R('#ffcb9a',200,92,13,24);R('#c98b5f',214,124,22,2);R('#c98b5f',214,134,22,2);
+ R('#fff',222,48,74,28);R('#fff',216,70,10,8);g.fillStyle='#14213d';g.fillText('Grazie!',229,68);}
+function cave(){S.boss=4;S.foes=[];S.bad=[];S.shots=[];S.kills=0;S.lives=5;S.nf=3.5;S.coins+=500;S.score+=500;S.prize=3;$('fire').textContent='Lancia piccone (Invio)';say('Nelle grotte! Invio: lancia 10 picconi a segno');}
+function stone(x){R('#8d99ae',x,129,12,9);R('#adb5bd',x+2,125,8,5);R('#ffba08',x+3,130,2,2);R('#ffba08',x+7,130,2,2);R('#495057',x+1,138,4,3);R('#495057',x+7,138,4,3);}
+function prize(){if(!(S.prize>0))return;R('#f77f00',130,55,60,70);R('#f77f00',125,60,70,60);R('#ffd23f',132,62,56,56);g.fillStyle='#14213d';g.font='bold 26px "Pixelify Sans",monospace';g.fillText('500',140,99);}
+function lamp(){if(S.boss<4)return;const y=S.y-(S.power===4?9:0);g.fillStyle='rgba(0,0,0,.88)';g.beginPath();g.rect(0,0,320,180);g.moveTo(28,y-30);g.lineTo(54,y-29);g.lineTo(320,55);g.lineTo(320,162);g.lineTo(28,162);g.fill('evenodd');R('#adb5bd',48,y-23,5,5);R('#fff3b0',52,y-22,3,3);}
+function costume(y){if(S.power===1){R('#c1121f',39,y-14,14,10);R('#000',39,y-8,14,2);R('#fff',43,y-15,9,5);R('#fff',41,y-23,10,2);}
+ else if(S.power===3){for(let j=0;j<5;j++)R('#40916c',44-j*2,y-30+j*5,j*4+4,5);R('#ffd23f',44,y-33,4,4);R('#000',46,y-16,2,2);R('#c1121f',41,y-11,3,3);}}
+function musone(x,y,z){R('#7b2cbf',x,y+3*z,10*z,10*z);R('#3c096c',x,y,2*z,3*z);R('#3c096c',x+8*z,y,2*z,3*z);R('#fff',x+2*z,y+5*z,2*z,2*z);R('#fff',x+6*z,y+5*z,2*z,2*z);R('#000',x+3*z,y+10*z,4*z,z);R('#3c096c',x+z,y+13*z,3*z,3*z);R('#3c096c',x+6*z,y+13*z,3*z,3*z);}
+function drawFoes(){if(S.boss===5){S.foes=[];}
+ S.foes.forEach(f=>S.boss>=4?stone(f.x):musone(f.x,125,1));
+ if(S.boss===5){R('#6f4518',262,108,50,33);R('#6f4518',270,92,34,16);R('#6f4518',277,82,20,10);R('#f77f00',279,78,16,7);R('#ffd23f',284,72+(t*8|0)%3*2,6,6);R('#f77f00',283,85,4,24);R('#000',261,66,44,5);R('#ff6b6b',262,67,Math.max(0,S.hp)*1.68,3);}
+ if(S.boss===3){musone(262,77,4);R('#000',260,66,44,5);R('#ff6b6b',261,67,Math.max(0,S.hp)*1.4,3);}
+ S.bad.forEach(b=>{if(b.k===2){R('#ffd23f',b.x+9,129,6,4);R('#d00000',b.x,126,12,12);R('#f77f00',b.x+2,128,8,8);R('#ffd23f',b.x+3,130,4,4);}else if(b.k){R('#a47148',b.x,128,13,13);R('#ffd23f',b.x+3,125,7,3);R('#c1121f',b.x+4,131,5,5);}else{for(let j=0;j<3;j++)R('#40916c',b.x+4-j*2,126+j*4,j*4+4,4);R('#6f4518',b.x+5,138,3,3);}});
+ S.shots.forEach(s=>{if(s.p===1){R('#fff',s.x,s.y-3,7,7);}else if(s.p===2){R('#fff',s.x,s.y,9,3);R('#c1121f',s.x+2,s.y,2,3);R('#c1121f',s.x+6,s.y,3,6);}else if(s.p===4){R('#4cc9f0',s.x,s.y-1,18,3);R('#fff',s.x+4,s.y,12,1);}else if(s.p===5){R('#6f4518',s.x+3,s.y-3,2,9);R('#ced4da',s.x,s.y-4,9,2);R('#ced4da',s.x-1,s.y-2,2,2);R('#ced4da',s.x+8,s.y-2,2,2);}else{R('#40916c',s.x+2,s.y-4,3,3);R('#40916c',s.x,s.y-1,7,3);R('#6f4518',s.x+2,s.y+2,3,2);}});}
+const R=(c,x,y,w,h)=>{g.fillStyle=c;g.fillRect(x|0,y|0,w,h);};
+function draw(){
+ if(state==='win'){santa();return;}
+ R('#1d3557',0,0,320,180);R('#fefae0',268,18,18,18);
+ for(let i=0;i<8;i++){const x=((i*55-t*20)%440+440)%440-40;for(let j=0;j<5;j++)R('#2d6a4f',x+14-j*3-2,92+j*9,j*6+8,9);R('#6f4518',x+12,137,6,4);}
+ snow.forEach(p=>R('#fff',p[0],(p[1]+t*25)%180,2,2));
+ R('#f1faee',0,141,320,39);for(let i=0;i<12;i++)R('#a8dadc',((i*30-t*90)%360+360)%360-20,150+i%3*8,8,3);
+ if(!S)return;
+ if(S.boss>=4){R('#4a3b32',0,0,320,141);for(let i=0;i<12;i++){const x=((i*33-t*30)%396+396)%396-30;R('#2b2118',x,0,14,18+i%3*9);R('#2b2118',x+4,18+i%3*9,6,8);}R('#6c584c',0,141,320,39);}
+ S.obs.forEach(o=>{if(o.k){R('#fff',o.x,130,12,11);R('#fff',o.x+2,122,8,8);R('#000',o.x+2,119,8,3);R('#000',o.x+4,124,2,2);R('#f77f00',o.x,126,4,2);}
+  else{R('#c1121f',o.x,128,12,13);R('#ffd23f',o.x+5,128,2,13);R('#ffd23f',o.x+2,125,8,3);}});
+ S.cs.forEach(c=>{if(S.fat){R('#ced4da',c.x-6,c.y-1,12,2);R('#495057',c.x-8,c.y-4,3,8);R('#495057',c.x+5,c.y-4,3,8);return;}if(c.big){R('#f77f00',c.x-8,c.y-8,16,16);R('#ffd23f',c.x-6,c.y-6,12,12);g.fillStyle='#14213d';g.font='10px "Pixelify Sans",monospace';g.fillText('15',c.x-5,c.y+3);return;}const w=Math.abs(Math.sin(t*5))*6+2;R('#ffd23f',c.x-w/2,c.y-4,w|0,8);R('#f77f00',c.x-1,c.y-2,2,4);});
+ if(!(S.safe>0&&(t*12|0)%2)){const y=S.y,l=y>=140&&(t*10|0)%2;
+  if(S.power===4){reindeer(y,l);g.save();g.translate(0,-9);}
+  if(S.evo){const c=S.evo>2?'#ffd23f':'#7b2cbf';R(c,34,y-13,8,8);R(c,30,y-9+(t*8|0)%2*2,6,6);}
+  const suit=$('suit').checked?'#ffd23f':'#2b9348';
+  if(S.fat){R(suit,36,y-14,20,11);R('#000',36,y-8,20,2);}else{R(suit,40,y-13,12,9);R('#000',40,y-8,12,2);}R('#ffcb9a',42,y-20,9,7);R('#000',48,y-18,2,2);
+  if($('hat').checked){R('#c1121f',41,y-23,10,3);R('#c1121f',39,y-25,6,2);R('#fff',37,y-26,3,3);}else R('#6f4518',41,y-22,10,3);
+  const boot=S.evo?'#adb5bd':'#6f4518';if(S.evo&&y<140){R('#f77f00',41,y+1,3,6);R('#f77f00',49,y+1,3,6);}R(boot,40+(l?2:0),y-4,4,5);R(boot,48-(l?2:0),y-4,4,5);
+  if(S.evo>1){R('#ffd23f',42,y-28,9,3);R('#ffd23f',42,y-31,2,3);R('#ffd23f',49,y-31,2,3);}costume(y);if($('glasses').checked){R('#000',44,y-19,9,3);R('#fff',50,y-19,1,1);}if(S.power===4)g.restore();}
+ drawFoes();lamp();prize();
+ g.font='10px "Pixelify Sans",monospace';g.fillStyle='#fff';
+ g.fillText('Monete '+S.coins+'   Punti '+Math.floor(S.score),6,12);
+ g.fillStyle='#ff6b6b';g.fillText('♥'.repeat(S.lives),6,24);
+ g.fillStyle='#ffd23f';if(S.noteT>0)g.fillText(S.note,70,40);else if(S.fat)g.fillText('Pesi presi: '+S.gym+'/3',120,40);
+}
+function loop(now){const dt=Math.min(.033,(now-last)/1000||0);last=now;if(state!=='shop')t+=dt;if(state==='play')update(dt);draw();requestAnimationFrame(loop);}
+addEventListener('keydown',e=>{
+ if(e.code==='Space'){if(e.target.tagName==='INPUT')return;e.preventDefault();if(!e.repeat)jump();}
+ else if(e.key==='Enter'&&e.target.id==='name')start();
+ else if(e.key==='Enter'&&S&&S.boss>=4&&state==='play'){e.preventDefault();shoot();}
+ else if(state==='shop'){if(e.key==='Escape')close();else if(ITEMS[e.key-1])buy(ITEMS[e.key-1]);}
+ else if(state==='power'){if(POW[e.key-1])pick(+e.key);}
+ else if(e.code==='KeyX'&&e.target.tagName!=='INPUT')shoot();});
+addEventListener('keyup',e=>{if(e.code==='Space'&&e.target.tagName!=='INPUT')e.preventDefault();});
+$('c').addEventListener('pointerdown',jump);
+$('go').onclick=start;$('end').onclick=()=>{$('end').hidden=true;over(true);};$('fire').onpointerdown=shoot;$('skip').onclick=close;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
